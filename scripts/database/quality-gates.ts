@@ -366,7 +366,12 @@ export function buildRawGates(cwd: string): RawGate[] {
     {
       name: 'events-detail.raw.json',
       filePath: path.join(cwd, 'data', 'raw', 'events-detail.raw.json'),
-      minPages: 10,
+      // One page per group calendar file that lists an upcoming event, so this counts how many
+      // groups have events, not how well the files were read: at the end of the fall term
+      // (December 7, 2026) only 8 groups had any, and a minimum of 10 stopped the whole publish.
+      // A failed read is caught by the collector itself (more than MAX_FEED_FAILURE_SHARE of the
+      // files unreadable, or no upcoming event at all, fails fetch:events:live).
+      minPages: 1,
       seedUrls: ['https://archway.ramapo.edu/events'],
       minSeedSuccessRate: 0,
       allowedHost: 'archway.ramapo.edu',
