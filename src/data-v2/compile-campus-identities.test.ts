@@ -378,6 +378,10 @@ test('an office also links the pages of a site the reviewed site owners give it'
   assert.ok(owner, `${site.owner} is an identity`);
   assert.deepEqual(owner!.links.find(l => l.collection === 'office_sections')?.source_record_keys,
     ['www.ramapo.edu/myadvisor/']);
+  // An owner withheld tonight (its evidence page changed) does not link the site.
+  const withheld = compileCampusIdentities(real, input, undefined, { siteOwners: owners.sites.filter(entry => entry !== site) });
+  assert.equal(withheld.registry.entities.find(e => e.name === site.owner)!.links
+    .find(l => l.collection === 'office_sections')?.source_record_keys.includes('www.ramapo.edu/myadvisor/') ?? false, false);
 });
 
 test("a current topic links its own site's captured pages that no office links; a retired one links none", async () => {
