@@ -16,7 +16,7 @@ import { normalizeOpeningHours } from '../../src/data-v2/opening-hours';
 import { courseSubjectsInput } from '../../src/data-v2/course-subjects';
 import { validateCampusIdentities, type CampusIdentities } from '../../src/data-v2/campus-identities';
 import { insertCampusIdentityArtifacts, verifyIdentityContinuity } from '../campus-identity-artifacts';
-import { checkSiteOwners, officeSectionPages, sectionSites, withoutSiteFrame, type SiteOwners } from '../../src/data-v2/office-sections';
+import { checkSiteOwners, officeSectionPages, sectionSites, withheldSiteOwnersReport, withoutSiteFrame, WITHHELD_SITE_OWNERS_REPORT, type SiteOwner, type SiteOwners } from '../../src/data-v2/office-sections';
 import { pageEntries, readHowtoCapture } from '../../ingestion/howto-entries';
 import { howtoPagesShortfall } from '../howto-store';
 import { catalogPolicyPages, checkCatalogPoliciesOwner, type CatalogPoliciesCapture,
@@ -107,7 +107,9 @@ async function insertStructured(
   client: PoolClient,
   datasetId: string,
   sources: Map<string, string>,
-  collectedAtFor: (sourceKey: string) => string
+  collectedAtFor: (sourceKey: string) => string,
+  /** Filled with the reviewed site owners whose evidence held, for the identity compile. */
+  held: { siteOwners?: SiteOwner[] } = {}
 ): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   // Menu dates must come from the captured API requests. An undated snapshot
@@ -247,8 +249,17 @@ async function insertStructured(
   // an office to the pages of the folder its reviewed website names.
   const { folders: officeFolders, cuts: sectionCuts } = sectionSites();
   const capturedPages = loadCapturedPages();
-  // Reviewed owners of sites no website claim names: their quotes must still be on the pages.
-  checkSiteOwners(readJson<SiteOwners>('src/reference/office-site-owners.json'), capturedPages, officeFolders);
+  // Reviewed owners of sites no website claim names: their quotes must still be on the pages; an
+  // owner whose page changed is not linked tonight and is listed for review.
+  const ownerCheck = checkSiteOwners(readJson<SiteOwners>('src/reference/office-site-owners.json'), capturedPages, officeFolders);
+  held.siteOwners = ownerCheck.owners;
+  const ownerReport = withheldSiteOwnersReport(ownerCheck.withheld);
+  fs.rmSync(WITHHELD_SITE_OWNERS_REPORT, { force: true });
+  if (ownerReport) {
+    fs.mkdirSync(path.dirname(WITHHELD_SITE_OWNERS_REPORT), { recursive: true });
+    fs.writeFileSync(WITHHELD_SITE_OWNERS_REPORT, ownerReport);
+    console.warn(ownerReport);
+  }
   // The how-to entries a model listed from each page, used only when read from this very content.
   // Entries were listed from the whole page; the page's sections are published less the site frame.
   const howto = readHowtoCapture();
@@ -862,13 +873,15 @@ async function main(): Promise<void> {
       `UPDATE rockygpt_v2.releases SET status = 'validating' WHERE id = $1::uuid`,
       [releaseId]
     );
-    const structured = await insertStructured(client, datasetId, sources, collectedAtFor);
+    const held: { siteOwners?: SiteOwner[] } = {};
+    const structured = await insertStructured(client, datasetId, sources, collectedAtFor, held);
     step('insert structured records');
     const sourceArtifactCount = await insertReleaseArtifacts(client, datasetId, artifacts);
     step('insert release artifacts');
     const identityArtifacts = await insertCampusIdentityArtifacts(client, datasetId, identitySeed, rawCatalog, {
       clubs: readJson('data/raw/clubs.raw.json'),
       eventDetails: readJson('data/raw/events-detail.raw.json'),
+      siteOwners: held.siteOwners,
       campusMap: readJson('data/map/campus-map-data.json'),
       campusSchools: readJson('src/reference/campus-schools.json'),
       identityReviews: readJson('src/reference/campus-identity-reviews.json'),

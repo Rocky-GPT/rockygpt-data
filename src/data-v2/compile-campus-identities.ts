@@ -208,6 +208,9 @@ export interface IdentityInputs extends ArchwayIdentityInputs {
   athleticsSchedules?: unknown; athleticsCoaches?: unknown;
   /** When each source was collected (source key -> ISO time), for the graph records' own dates. */
   collectedAt?: Record<string, string>;
+  /** The reviewed site owners whose evidence held in this capture (checkSiteOwners); absent, every
+   * owner in office-site-owners.json is linked. */
+  siteOwners?: ReadonlyArray<{ folder: string; owner: string }>;
 }
 export function compileCampusIdentities(seed: CampusIdentities, snapshot: IdentitySnapshot, rawPrograms?: unknown, inputs: IdentityInputs = {}): CompiledIdentityArtifacts {
   validateCampusIdentities(seed);
@@ -444,7 +447,7 @@ export function compileCampusIdentities(seed: CampusIdentities, snapshot: Identi
   }
   // A site no website claim names is linked to the office its own pages name (office-site-owners.json).
   const ownedFolders = new Map<string, string[]>();
-  for (const site of (siteOwners as { sites: Array<{ folder: string; owner: string }> }).sites) {
+  for (const site of inputs.siteOwners ?? (siteOwners as { sites: Array<{ folder: string; owner: string }> }).sites) {
     ownedFolders.set(site.owner, [...ownedFolders.get(site.owner) ?? [], site.folder]);
   }
   // The catalog's academic policies belong to the office its index names (catalog-policies-owner.json).
