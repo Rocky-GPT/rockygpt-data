@@ -8,6 +8,7 @@
  */
 import { createHash } from 'crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { cutSections, readSkippedSections, type SkippedSection } from '../../ingestion/folder-sites';
 import { type CapturedPage, type CapturedSection, pageKey } from '../directory/contact-evidence';
 
@@ -146,26 +147,48 @@ export interface SiteOwners { reviewed_on: string; sites: SiteOwner[] }
 
 const folded = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** A reviewed site owner not linked tonight, and why. */
+export interface WithheldSiteOwner { folder: string; owner: string; reason: string }
+
 /**
  * The reviewed site owners whose evidence still holds: the quote is on its page in this run's
- * capture, the page is in the owned folder, and the folder is a reviewed office site. Anything
- * else stops the publish, so an owner is never linked from an older reading.
+ * capture, the page is in the owned folder, and the folder is a reviewed office site. An owner
+ * whose page changed (the quote is gone, or the page is not in this capture) is withheld, so it is
+ * never linked from an older reading, and listed for review; the rest of the release publishes.
+ * Until December 10, 2026 one changed page (the te site's post-baccalaureate page) stopped the whole
+ * publish. A list that is wrong in itself (a folder twice, a folder that is not an office site,
+ * evidence in another folder) still stops it.
  */
 export function checkSiteOwners(reviewed: SiteOwners, pages: ReadonlyMap<string, CapturedPage>,
-  folders: ReadonlySet<string>): SiteOwner[] {
+  folders: ReadonlySet<string>): { owners: SiteOwner[]; withheld: WithheldSiteOwner[] } {
   const problems: string[] = [];
+  const owners: SiteOwner[] = [];
+  const withheld: WithheldSiteOwner[] = [];
   const seen = new Set<string>();
   for (const site of reviewed.sites) {
     const fail = (why: string) => problems.push(`${site.folder}: ${why}`);
+    const withhold = (reason: string) => withheld.push({ folder: site.folder, owner: site.owner, reason });
     if (seen.has(site.folder)) { fail('listed twice'); continue; }
     seen.add(site.folder);
     if (!folders.has(site.folder)) { fail('is not a reviewed office site'); continue; }
     if (siteFolder(site.evidence_url) !== site.folder) { fail('its evidence page is in another folder'); continue; }
     const page = pages.get(pageKey(site.evidence_url));
-    if (!page) { fail(`${site.evidence_url} is not in this capture`); continue; }
+    if (!page) { withhold(`${site.evidence_url} is not in this capture`); continue; }
     const text = folded(page.sections.map(section => `${section.heading} ${section.text}`).join(' '));
-    if (!text.includes(folded(site.evidence_quote))) fail(`the quote is no longer on ${site.evidence_url}`);
+    if (!text.includes(folded(site.evidence_quote))) { withhold(`the quote is no longer on ${site.evidence_url}`); continue; }
+    owners.push(site);
   }
   if (problems.length) throw new Error(`Reviewed office site owners need review:\n${problems.join('\n')}`);
-  return reviewed.sites;
+  return { owners, withheld };
+}
+
+/** Where a publish that withheld site owners leaves its note for the data-refresh incident. */
+export const WITHHELD_SITE_OWNERS_REPORT = path.join('data', 'review', 'refresh-withheld-site-owners.md');
+
+/** The withheld site owners as a review note, or null when every owner holds. */
+export function withheldSiteOwnersReport(withheld: readonly WithheldSiteOwner[]): string | null {
+  if (!withheld.length) return null;
+  return ['Did not link these office sites to their reviewed owners because the evidence page changed;',
+    'their pages still publish, linked to no office. Review each again in `src/reference/office-site-owners.json`:', '',
+    ...withheld.map(site => `- ${site.folder} (${site.owner}): ${site.reason}`), ''].join('\n');
 }

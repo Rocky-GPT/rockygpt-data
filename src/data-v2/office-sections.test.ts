@@ -48,14 +48,21 @@ test('a page whose reviewed cut is no longer on it is left out rather than publi
 });
 
 test('a reviewed site owner holds only while its quote is on its own page in this capture', async () => {
-  const { checkSiteOwners } = await import('./office-sections');
+  const { checkSiteOwners, withheldSiteOwnersReport } = await import('./office-sections');
   const url = 'https://www.ramapo.edu/myadvisor/contact/';
   const pages = new Map([page(url, [{ heading: 'Contact', text: 'The Center for Student Success  advises every student.' }])]);
   const site = { folder: 'myadvisor', owner: 'Center for Student Success (Academic Advising)', evidence_url: url,
     evidence_quote: 'the Center for Student Success advises', note: '' };
-  assert.equal(checkSiteOwners({ reviewed_on: '2026-10-19', sites: [site] }, pages, new Set(['myadvisor'])).length, 1);
-  assert.throws(() => checkSiteOwners({ reviewed_on: '', sites: [{ ...site, evidence_quote: 'gone words' }] },
-    pages, new Set(['myadvisor'])), /no longer on/);
+  assert.equal(checkSiteOwners({ reviewed_on: '2026-10-19', sites: [site] }, pages, new Set(['myadvisor'])).owners.length, 1);
+  // A changed page withholds only its own owner (the te site, December 10, 2026); the publish goes on.
+  const other = { ...site, folder: 'te', evidence_url: 'https://www.ramapo.edu/te/post-baccalaureate-programs/' };
+  const changed = checkSiteOwners({ reviewed_on: '', sites: [{ ...site, evidence_quote: 'gone words' }, other] },
+    pages, new Set(['myadvisor', 'te']));
+  assert.deepEqual(changed.owners, []);
+  assert.deepEqual(changed.withheld.map(item => [item.folder, /no longer on|not in this capture/.test(item.reason)]),
+    [['myadvisor', true], ['te', true]]);
+  assert.match(withheldSiteOwnersReport(changed.withheld) ?? '', /- te \(/);
+  assert.equal(withheldSiteOwnersReport([]), null);
   assert.throws(() => checkSiteOwners({ reviewed_on: '', sites: [site] }, pages, new Set(['registrar'])),
     /not a reviewed office site/);
 });
