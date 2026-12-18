@@ -625,7 +625,10 @@ async function verifyStagingDataset(
     campus_contacts: 10,
     campus_hours: 20,
     dining_hours: 7,
-    menu_items: 1,
+    // Dining posts no menu over a break (December 16 to 22, 2026, the whole week was empty), and a
+    // minimum of 1 stopped the publish (run 49969791815). A menu request that fails still fails the
+    // collector, and the dated week (menu-week.json) must still hold every day's capture.
+    menu_items: 0,
     shuttle_trips: 10,
     // The calendar dates the graph reads come from the release's calendar artifact.
     calendar_dates: 20,
