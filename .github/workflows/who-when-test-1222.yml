@@ -1,0 +1,87 @@
+# Temporary, on this work branch only, never merged: answers with and without the "who and when" line
+# (about $1). Two copies of the v4 Brain answer the same messages side by
+# side, and every step of every answer is kept. Nothing here touches the live site.
+#
+# v4's code, its campus copy and the test questions are private and this repo is public, so:
+# 1. this job makes a one-time key pair on the runner and commits only its public half;
+# 2. the work thread encrypts the code, the copy and the questions to that key and pushes them;
+# 3. the job asks in stages (a small paid check first, then the full test). Each stage is a small
+#    encrypted file {questions, spending cap per side}. The log shows counts only;
+# 4. answers are encrypted to the work thread's key (whowhen1222/me.pub) and committed.
+# Everything in plain text lives in the runner's temp folder and is gone with the runner.
+name: Who and when test 2026-12-22
+
+on:
+  push:
+    branches: [claude/project-thread-d0pm05]
+    paths: ['whowhen1222/go.txt']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: who-when-test-1222
+  cancel-in-progress: false
+
+env:
+  BRANCH: claude/project-thread-d0pm05
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: Install what the Brain needs
+        run: pip install --quiet fastapi==0.168.4 httpx==0.29.0 numpy==2.5.5 pydantic==2.14.4 "uvicorn[standard]==0.58.0"
+
+      - name: Make a one-time key pair and publish its public half
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/run.pem" 2>/dev/null
+          mkdir -p "whowhen1222/$GITHUB_RUN_ID"
+          openssl pkey -in "$RUNNER_TEMP/run.pem" -pubout -out "whowhen1222/$GITHUB_RUN_ID/run.pub"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash whowhen1222/box.sh send "whowhen1222/$GITHUB_RUN_ID" "Who and when test: one-time public key"
+
+      - name: Wait for the code and the campus copies, and open them
+        run: |
+          bash whowhen1222/box.sh wait "whowhen1222/$GITHUB_RUN_ID/setup"
+          bash whowhen1222/box.sh open "whowhen1222/$GITHUB_RUN_ID/setup" "$RUNNER_TEMP/run.pem" "$RUNNER_TEMP/setup.tar.xz"
+          mkdir "$RUNNER_TEMP/work"
+          tar xJif "$RUNNER_TEMP/setup.tar.xz" -C "$RUNNER_TEMP/work"
+
+      - name: Ask in stages, both sides side by side
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BRAIN_ENVIRONMENT: development
+          LLM_PROVIDER: openai
+          OPENAI_MODEL: gpt-6-luna
+          EMBED_PROVIDER: openai
+          OPENAI_EMBED_MODEL: text-embedding-3-large
+          ENABLE_QUERY_EMBEDDINGS: 'true'
+        run: |
+          umask 077
+          for n in 1 2 3 4; do
+            stage="whowhen1222/$GITHUB_RUN_ID/stage-$n"
+            here="$RUNNER_TEMP/stage-$n"
+            mkdir "$here"
+            bash whowhen1222/box.sh wait "$stage" || { echo "no stage $n, done"; break; }
+            bash whowhen1222/box.sh open "$stage" "$RUNNER_TEMP/run.pem" "$here/stage.json"
+            CAP_USD=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['cap_usd_per_side'])" "$here/stage.json")
+            [ "$CAP_USD" = "0" ] && { echo "told to stop"; break; }
+            export CAP_USD QUESTIONS="$here/stage.json"
+            for side in old new; do
+              (SIDE=$side PYTHONPATH="$RUNNER_TEMP/work/brain-$side" BRAIN_DATA_DIR="$RUNNER_TEMP/work/rel-$side" \
+                OUT="$here/$side.json" python whowhen1222/ask.py > "$here/$side.log" 2>&1 \
+                || echo "stage $n: $side ended with an error (details in the sealed file)") &
+            done
+            wait
+            grep -hE '^(old|new): (release|answers)' "$here/old.log" "$here/new.log" || true
+            tar cJf "$here/out.tar.xz" -C "$here" $(cd "$here" && ls old.json new.json old.log new.log 2>/dev/null)
+            bash whowhen1222/box.sh seal "$here/out.tar.xz" whowhen1222/me.pub "$stage-answers"
+            bash whowhen1222/box.sh send "whowhen1222/$GITHUB_RUN_ID" "Who and when test: encrypted answers, stage $n"
+          done
