@@ -26,6 +26,10 @@ STAGE = json.loads(Path(os.environ["QUESTIONS"]).read_text())
 for name, text in STAGE.get("code", {}).get(SIDE, {}).items():
     (Path(os.environ["PYTHONPATH"]) / "rockygpt_brain" / Path(name).name).write_text(text)
 
+# Both sides may read the same campus copy. Then only one copy is sent.
+if not (Path(os.environ["BRAIN_DATA_DIR"]) / "active.json").exists():
+    os.environ["BRAIN_DATA_DIR"] = os.environ["BRAIN_DATA_DIR"].replace("rel-new", "rel-old")
+
 from rockygpt_brain import engine, store, tools  # noqa: E402
 from rockygpt_brain.config import Settings  # noqa: E402
 from rockygpt_brain.ledger import CAMPUS_TZ, MemoryLedger  # noqa: E402
