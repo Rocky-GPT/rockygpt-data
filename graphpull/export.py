@@ -68,12 +68,12 @@ def main(folder: Path, out: Path) -> None:
                                 "n": str(record.get("source_record_key", "")), "a": {}, "rc": {}}
                 targets = [rid]
             for t in targets:
-                edges.append([e["id"], rel["type"], t])
+                edges.append([e["id"], rel["type"], t, {k: v for k, v in rel.items() if k != "type"}])
     nodes += list(records.values())
     meta = {k: v for k, v in rows("MATCH (m:Meta) RETURN m.key, m.value")}
     meta = {k: trim(v, 200) for k, v in meta.items()}
     json.dump({"pointer": pointer, "graph_file": path.name, "meta": meta, "nodes": nodes, "edges": edges},
-              out.open("w"), ensure_ascii=False, separators=(",", ":"))
+              out.open("w"), ensure_ascii=False, separators=(",", ":"), default=str)
     print("things", len(entities), "record targets", len(records), "links", len(edges))
     print("kinds", dict(Counter(n["k"] for n in nodes).most_common()))
     print("link types", dict(Counter(e[1] for e in edges).most_common()))

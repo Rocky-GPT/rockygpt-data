@@ -44,7 +44,7 @@ jobs:
       - name: Turn it into things and links (counts only in the log)
         env:
           PYTHONPATH: brain/src
-        run: python graphpull/export.py "$RUNNER_TEMP/graph" "$RUNNER_TEMP/graph.json"
+        run: python graphpull/export.py "$RUNNER_TEMP/graph" "$RUNNER_TEMP/graph.json" || { echo "export failed; sealing the original files only"; echo "{}" > "$RUNNER_TEMP/graph.json"; }
       - name: Encrypt to the thread's key
         run: |
           set -euo pipefail
