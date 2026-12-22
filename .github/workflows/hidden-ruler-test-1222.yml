@@ -1,0 +1,100 @@
+# Temporary, on this work branch only, never merged: the hidden (sealed) half of the steady ruler on the
+# v4 Brain, version 92aa1a7 (Dan's yes, 2026-12-22, about $1). Nothing here touches the live site.
+#
+# v4's code, its campus copy and the hidden questions are private and this repo is public, so:
+# 1. this job makes a one-time key pair on the runner and commits only its public half;
+# 2. the work thread encrypts the code, the copy and the questions to that key and pushes them;
+# 3. the job asks in stages (a small paid check with old practice questions first, then the test). Each
+#    stage is a small encrypted file {questions, spending cap}. The log shows counts only;
+# 4. answers are encrypted to the work thread's key (hidden1222/me.pub) and committed.
+# Everything in plain text lives in the runner's temp folder and is gone with the runner.
+name: Hidden ruler test 2026-12-22
+
+on:
+  push:
+    branches: [claude/project-thread-d6ukwk]
+    paths: ['hidden1222/go.txt']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hidden-ruler-test-1222
+  cancel-in-progress: false
+
+env:
+  BRANCH: claude/project-thread-d6ukwk
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: Install what the Brain needs
+        run: pip install --quiet fastapi==0.168.4 httpx==0.29.0 numpy==2.5.5 pydantic==2.14.4 "uvicorn[standard]==0.58.0" beautifulsoup4 pypdf pyyaml
+
+      - name: Make a one-time key pair and publish its public half
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/run.pem" 2>/dev/null
+          mkdir -p "hidden1222/$GITHUB_RUN_ID"
+          openssl pkey -in "$RUNNER_TEMP/run.pem" -pubout -out "hidden1222/$GITHUB_RUN_ID/run.pub"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash hidden1222/box.sh send "hidden1222/$GITHUB_RUN_ID" "Hidden ruler test: one-time public key"
+
+      - name: Wait for the code and the campus copy, and open them
+        run: |
+          bash hidden1222/box.sh wait "hidden1222/$GITHUB_RUN_ID/setup"
+          bash hidden1222/box.sh open "hidden1222/$GITHUB_RUN_ID/setup" "$RUNNER_TEMP/run.pem" "$RUNNER_TEMP/setup.tar.xz"
+          mkdir "$RUNNER_TEMP/work"
+          tar xJf "$RUNNER_TEMP/setup.tar.xz" -C "$RUNNER_TEMP/work"
+
+      - name: Make the search numbers for the pages that changed since December 11 (about half a cent)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PYTHONPATH: ${{ runner.temp }}/work/pipeline
+        run: |
+          cd "$RUNNER_TEMP/work"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from rockygpt_data.embed import embed_release
+          version = json.loads(Path("live/active.json").read_text())["version"]
+          made = embed_release(Path("live/releases") / version, provider="openai", model="text-embedding-3-large",
+                               dimensions=1024, previous_release_dir=Path("dec11"))
+          print({k: made[k] for k in ("count", "reused", "embedded")})
+          PY
+
+      - name: Ask in stages
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BRAIN_ENVIRONMENT: development
+          LLM_PROVIDER: openai
+          OPENAI_MODEL: gpt-6-luna
+          EMBED_PROVIDER: openai
+          OPENAI_EMBED_MODEL: text-embedding-3-large
+          ENABLE_QUERY_EMBEDDINGS: 'true'
+          SIDE: new
+          BRAIN_DATA_DIR: ${{ runner.temp }}/work/live
+          PYTHONPATH: ${{ runner.temp }}/work/brain
+        run: |
+          umask 077
+          for n in 1 2 3; do
+            stage="hidden1222/$GITHUB_RUN_ID/stage-$n"
+            here="$RUNNER_TEMP/stage-$n"
+            mkdir "$here"
+            bash hidden1222/box.sh wait "$stage" || { echo "no stage $n, done"; break; }
+            bash hidden1222/box.sh open "$stage" "$RUNNER_TEMP/run.pem" "$here/stage.json"
+            CAP_USD=$(python -I -c "import json,sys; print(json.load(open(sys.argv[1]))['cap_usd'])" "$here/stage.json")
+            [ "$CAP_USD" = "0" ] && { echo "told to stop"; break; }
+            export CAP_USD QUESTIONS="$here/stage.json" OUT="$here/new.json"
+            python hidden1222/ask.py > "$here/new.log" 2>&1 || echo "stage $n ended with an error (details in the sealed file)"
+            grep -hE '^new: (release|answers)' "$here/new.log" || true
+            tar cJf "$here/out.tar.xz" -C "$here" $(cd "$here" && ls new.json new.log 2>/dev/null)
+            bash hidden1222/box.sh seal "$here/out.tar.xz" hidden1222/me.pub "$stage-answers"
+            bash hidden1222/box.sh send "hidden1222/$GITHUB_RUN_ID" "Hidden ruler test: encrypted answers, stage $n"
+          done
