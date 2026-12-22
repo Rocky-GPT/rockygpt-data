@@ -1,6 +1,6 @@
 # One-off for the graph picture (thread "Visualize the campus knowledge graph", 12-22).
 # Downloads production's live graph from the file store (read only, the same way the laptop's
-# sync-prod does), turns it into one JSON of things and links, and uploads it ENCRYPTED to the
+# sync-prod does), adds one JSON of things and links, and uploads the files ENCRYPTED to the
 # thread's public key (graphpull/me.pub): the repo is public and the graph holds staff contacts.
 # The log shows counts only. Runs only on a push to this branch that touches graphpull/.
 name: Graph pull (encrypted, one-off)
@@ -49,13 +49,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir sealed
-          gzip -9 -c "$RUNNER_TEMP/graph.json" > "$RUNNER_TEMP/graph.json.gz"
+          mv "$RUNNER_TEMP/graph.json" "$RUNNER_TEMP/graph/graph.json"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/graph.tgz" graph
+          ls -la "$RUNNER_TEMP/graph.tgz" | awk '{print $5}'
           openssl rand -out "$RUNNER_TEMP/k" 32
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$RUNNER_TEMP/k" \
-            -in "$RUNNER_TEMP/graph.json.gz" -out sealed/graph.json.gz.enc
+            -in "$RUNNER_TEMP/graph.tgz" -out sealed/graph.tgz.enc
           openssl pkeyutl -encrypt -pubin -inkey graphpull/me.pub -pkeyopt rsa_padding_mode:oaep \
             -pkeyopt rsa_oaep_md:sha256 -in "$RUNNER_TEMP/k" -out sealed/key.enc
-          rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/graph.json" "$RUNNER_TEMP/graph.json.gz"
+          rm -rf "$RUNNER_TEMP/k" "$RUNNER_TEMP/graph" "$RUNNER_TEMP/graph.tgz"
           ls -la sealed
       - uses: actions/upload-artifact@v4
         with:
