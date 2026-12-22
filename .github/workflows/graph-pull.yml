@@ -1,0 +1,64 @@
+# One-off for the graph picture (thread "Visualize the campus knowledge graph", 12-22).
+# Downloads production's live graph from the file store (read only, the same way the laptop's
+# sync-prod does), turns it into one JSON of things and links, and uploads it ENCRYPTED to the
+# thread's public key (graphpull/me.pub): the repo is public and the graph holds staff contacts.
+# The log shows counts only. Runs only on a push to this branch that touches graphpull/.
+name: Graph pull (encrypted, one-off)
+on:
+  push:
+    branches: [claude/project-thread-fvtzn4]
+    paths: ['graphpull/**', '.github/workflows/graph-pull.yml']
+permissions:
+  contents: read
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Rocky-GPT/rockygpt-brain
+          ref: main
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the Brain's graph reader
+        run: |
+          pip install -q --require-hashes -r brain/requirements.lock
+          pip install -q --no-deps -e "./brain[graph]"
+      - name: Download production's graph (read only)
+        env:
+          PYTHONPATH: brain/src
+          BRAIN_GRAPH_STORE_PREFIX: brain-graph/
+          BRAIN_GRAPH_STORE_BUCKET: ${{ vars.RAW_ARTIFACT_BUCKET }}
+          BRAIN_GRAPH_STORE_REGION: ${{ vars.RAW_ARTIFACT_REGION }}
+          BRAIN_GRAPH_STORE_ENDPOINT: ${{ vars.RAW_ARTIFACT_ENDPOINT }}
+          BRAIN_GRAPH_STORE_ACCESS_KEY_ID: ${{ secrets.RAW_ARTIFACT_ACCESS_KEY_ID }}
+          BRAIN_GRAPH_STORE_SECRET_ACCESS_KEY: ${{ secrets.RAW_ARTIFACT_SECRET_ACCESS_KEY }}
+        run: |
+          python -m rockygpt_brain.retrieval.graph_sync "$RUNNER_TEMP/graph" --force > /dev/null
+          ls -la "$RUNNER_TEMP/graph" | awk '{print $5, $9}'
+          jq -c '{dataset_version, file, published_at}' "$RUNNER_TEMP/graph/active.json" || true
+      - name: Turn it into things and links (counts only in the log)
+        env:
+          PYTHONPATH: brain/src
+        run: python graphpull/export.py "$RUNNER_TEMP/graph" "$RUNNER_TEMP/graph.json"
+      - name: Encrypt to the thread's key
+        run: |
+          set -euo pipefail
+          mkdir sealed
+          gzip -9 -c "$RUNNER_TEMP/graph.json" > "$RUNNER_TEMP/graph.json.gz"
+          openssl rand -out "$RUNNER_TEMP/k" 32
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$RUNNER_TEMP/k" \
+            -in "$RUNNER_TEMP/graph.json.gz" -out sealed/graph.json.gz.enc
+          openssl pkeyutl -encrypt -pubin -inkey graphpull/me.pub -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 -in "$RUNNER_TEMP/k" -out sealed/key.enc
+          rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/graph.json" "$RUNNER_TEMP/graph.json.gz"
+          ls -la sealed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graph-sealed
+          path: sealed/
+          retention-days: 1
