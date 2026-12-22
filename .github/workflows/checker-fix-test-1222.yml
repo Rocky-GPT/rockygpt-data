@@ -1,0 +1,81 @@
+# Temporary, on this work branch only, never merged: the paid half of the checker fix test (Dan's yes,
+# 2026-12-22 04:52Z, about $2). The v4 Brain answers each message and every AI step is kept, so the old
+# and the new checker can print the same AI replies later. Nothing here touches the live site.
+#
+# v4's code, its campus copy and the test questions are private and this repo is public, so everything
+# travels in sealed boxes, as in professor-links-test-1222.yml: this job publishes the public half of a
+# one-time key, the work thread encrypts to it, and the answers are encrypted to checker1222/me.pub.
+# The log shows counts only. Plain text lives in the runner's temp folder and is gone with the runner.
+name: Checker fix test 2026-12-22
+
+on:
+  push:
+    branches: [claude/project-thread-40ejb6]
+    paths: ['checker1222/go.txt']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: checker-fix-test-1222
+  cancel-in-progress: false
+
+env:
+  BRANCH: claude/project-thread-40ejb6
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: Install what the Brain needs
+        run: pip install --quiet fastapi==0.168.4 httpx==0.29.0 numpy==2.5.5 pydantic==2.14.4 "uvicorn[standard]==0.58.0"
+
+      - name: Make a one-time key pair and publish its public half
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/run.pem" 2>/dev/null
+          mkdir -p "checker1222/$GITHUB_RUN_ID"
+          openssl pkey -in "$RUNNER_TEMP/run.pem" -pubout -out "checker1222/$GITHUB_RUN_ID/run.pub"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash checker1222/box.sh send "checker1222/$GITHUB_RUN_ID" "Checker fix test: one-time public key"
+
+      - name: Wait for the code and the campus copy, and open them
+        run: |
+          bash checker1222/box.sh wait "checker1222/$GITHUB_RUN_ID/setup"
+          bash checker1222/box.sh open "checker1222/$GITHUB_RUN_ID/setup" "$RUNNER_TEMP/run.pem" "$RUNNER_TEMP/setup.tar.xz"
+          mkdir "$RUNNER_TEMP/work"
+          tar xJif "$RUNNER_TEMP/setup.tar.xz" -C "$RUNNER_TEMP/work"
+
+      - name: Ask in stages
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BRAIN_ENVIRONMENT: development
+          LLM_PROVIDER: openai
+          OPENAI_MODEL: gpt-6-luna
+          EMBED_PROVIDER: openai
+          OPENAI_EMBED_MODEL: text-embedding-3-large
+          ENABLE_QUERY_EMBEDDINGS: 'true'
+        run: |
+          umask 077
+          for n in 1 2 3; do
+            stage="checker1222/$GITHUB_RUN_ID/stage-$n"
+            here="$RUNNER_TEMP/stage-$n"
+            mkdir "$here"
+            bash checker1222/box.sh wait "$stage" || { echo "no stage $n, done"; break; }
+            bash checker1222/box.sh open "$stage" "$RUNNER_TEMP/run.pem" "$here/stage.json"
+            CAP_USD=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['cap_usd_per_side'])" "$here/stage.json")
+            [ "$CAP_USD" = "0" ] && { echo "told to stop"; break; }
+            export CAP_USD QUESTIONS="$here/stage.json"
+            PYTHONPATH="$RUNNER_TEMP/work/brain" BRAIN_DATA_DIR="$RUNNER_TEMP/work/rel" OUT="$here/run.json" \
+              python checker1222/ask.py > "$here/run.log" 2>&1 \
+              || echo "stage $n: ended with an error (details in the sealed file)"
+            grep -hE '^run: (release|answers)' "$here/run.log" || true
+            tar cJf "$here/out.tar.xz" -C "$here" $(cd "$here" && ls run.json run.log 2>/dev/null)
+            bash checker1222/box.sh seal "$here/out.tar.xz" checker1222/me.pub "$stage-answers"
+            bash checker1222/box.sh send "checker1222/$GITHUB_RUN_ID" "Checker fix test: encrypted answers, stage $n"
+          done
