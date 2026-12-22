@@ -122,7 +122,8 @@ class KeepingClient(OpenAIClient):
 async def main() -> None:
     settings = Settings.from_env()
     campus = store.CampusStore(settings.data_dir, expected_embed_model=settings.active_embed_model)
-    ledger = MemoryLedger(int(float(os.environ["CAP_USD"]) * 1_000_000_000))
+    cap = STAGE.get("caps", {}).get(SIDE, os.environ["CAP_USD"])
+    ledger = MemoryLedger(int(float(cap) * 1_000_000_000))
     llm = KeepingClient(api_key=settings.openai_api_key, base_url=settings.openai_base_url)
     chat = engine.ChatEngine(settings, campus, ledger, llm, embed_llm=llm)
     print(
@@ -131,7 +132,8 @@ async def main() -> None:
         f"clock {NOW.isoformat()}"
     )
     # Both sides ask in the same shuffled order at the same time of day.
-    jobs = [(q["id"], n, q.get("turns") or [q["question"]]) for q in STAGE["questions"] for n in range(1, q["tries"] + 1)]
+    mine = [q for q in STAGE["questions"] if SIDE in q.get("sides", [SIDE])]
+    jobs = [(q["id"], n, q.get("turns") or [q["question"]]) for q in mine for n in range(1, q["tries"] + 1)]
     random.Random(1222).shuffle(jobs)
     rows: list[dict] = []
     gate = asyncio.Semaphore(AT_ONCE)
