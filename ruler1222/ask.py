@@ -7,6 +7,7 @@ Prints counts only: no question or answer text ever reaches the job log.
 """
 
 import asyncio
+import contextvars
 import json
 import os
 import random
@@ -15,13 +16,30 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from rockygpt_brain.config import Settings
-from rockygpt_brain.engine import ChatEngine
-from rockygpt_brain.ledger import CAMPUS_TZ, MemoryLedger
-from rockygpt_brain.llm import OpenAIClient
-from rockygpt_brain.store import CampusStore
-
 SIDE = os.environ["SIDE"]
+STAGE = json.loads(Path(os.environ["QUESTIONS"]).read_text())
+# A stage may bring this side's code, so each stage says exactly which version answered.
+for name, text in STAGE.get("code", {}).get(SIDE, {}).items():
+    (Path(os.environ["PYTHONPATH"]) / "rockygpt_brain" / Path(name).name).write_text(text)
+
+from rockygpt_brain import engine as brain  # noqa: E402
+from rockygpt_brain.config import Settings  # noqa: E402
+from rockygpt_brain.engine import ChatEngine  # noqa: E402
+from rockygpt_brain.ledger import CAMPUS_TZ, MemoryLedger  # noqa: E402
+from rockygpt_brain.llm import OpenAIClient  # noqa: E402
+from rockygpt_brain.store import CampusStore  # noqa: E402
+
+RAW: contextvars.ContextVar[list[str]] = contextvars.ContextVar("raw")
+_publish = brain.publish
+
+
+def _publish_and_keep(raw, *rest):
+    """What the model returned, before the Brain prints it. Kept to explain a refusal."""
+    RAW.get().append(raw)
+    return _publish(raw, *rest)
+
+
+brain.publish = _publish_and_keep
 AT_ONCE = int(os.environ.get("AT_ONCE") or 3)
 SEED = int(os.environ.get("SEED") or 1222)
 # Trouble between here and OpenAI, not a behavior of the Brain. Asked again, at most twice.
@@ -42,15 +60,14 @@ async def main() -> None:
     llm = OpenAIClient(api_key=settings.openai_api_key, base_url=settings.openai_base_url)
     engine = ChatEngine(settings, store, ledger, llm, embed_llm=llm)
     print(
-        f"{SIDE}: release {store.release_version} ready {store.ready()} vectors "
+        f"{SIDE}: release {store.release_version} code {STAGE.get('versions', {}).get(SIDE)} ready {store.ready()} vectors "
         f"{store.has_vectors} model {settings.active_model} embed {settings.active_embed_model}"
     )
 
     # Both sides ask in the same shuffled order at the same time of day.
-    questions = json.loads(Path(os.environ["QUESTIONS"]).read_text())["questions"]
     jobs = [
         (q["id"], n, q["question"])
-        for q in questions
+        for q in STAGE["questions"]
         for n in range(1, int(q.get("tries") or 1) + 1)
     ]
     random.Random(SEED).shuffle(jobs)
@@ -61,6 +78,7 @@ async def main() -> None:
         async with gate:
             for attempt in range(3):
                 started = time.monotonic()
+                RAW.set([])
                 try:
                     reply = await engine.answer(
                         [{"role": "user", "content": text}],
@@ -80,7 +98,10 @@ async def main() -> None:
                     break
                 await asyncio.sleep(4 * (attempt + 1))
             seconds = round(time.monotonic() - started, 1)
-            rows.append({"id": qid, "try": n, "sec": seconds, "attempts": attempt + 1, **row})
+            rows.append(
+                {"id": qid, "try": n, "sec": seconds, "attempts": attempt + 1, "raw": RAW.get()}
+                | row
+            )
 
     await asyncio.gather(*(one(*job) for job in jobs))
     await llm.close()
