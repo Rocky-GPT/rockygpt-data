@@ -31,6 +31,8 @@ from rockygpt_brain.config import Settings  # noqa: E402
 from rockygpt_brain.ledger import CAMPUS_TZ, MemoryLedger  # noqa: E402
 from rockygpt_brain.llm import OpenAIClient, StreamDone  # noqa: E402
 
+if SIDE not in STAGE.get("sides", [SIDE]):
+    raise SystemExit(0)
 NOW = datetime.fromisoformat(STAGE["now"]).replace(tzinfo=CAMPUS_TZ)
 AT_ONCE = int(os.environ.get("AT_ONCE") or 5)
 STEPS: contextvars.ContextVar[list[dict]] = contextvars.ContextVar("steps")
@@ -45,6 +47,30 @@ RETRY = {
     "incomplete_stream",
     "provider_invalid_response",
 }
+
+
+FAILED_TURN = "The previous request failed. No answer was delivered."
+
+
+def with_history(shown: list[tuple[str, str]], text: str) -> list[dict[str, str]]:
+    """The messages the student site sends (buildChatRequest in rockygpt-ui): the earlier chat, old
+    answers clipped to 4,000 characters, the newest kept whole, and 24,000 characters in total."""
+    history = []
+    for n, (question, answer) in enumerate(shown):
+        limit = 16_000 if n == len(shown) - 1 else 4_000
+        marker = "… [rest of this earlier answer not sent]"
+        if len(answer) > limit:
+            answer = answer[: limit - len(marker)].rstrip() + marker
+        history += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+    budget, kept = 24_000 - len(text), []
+    for message in reversed(history):
+        budget -= len(message["content"])
+        if budget < 0:
+            break
+        kept.insert(0, message)
+    if kept and kept[0]["role"] != "user":
+        kept.pop(0)
+    return [*kept, {"role": "user", "content": text}]
 
 
 class SetClock(datetime):
@@ -101,20 +127,26 @@ async def main() -> None:
         f"clock {NOW.isoformat()}"
     )
     # Both sides ask in the same shuffled order at the same time of day.
-    jobs = [(q["id"], n, q["question"]) for q in STAGE["questions"] for n in range(1, q["tries"] + 1)]
+    jobs = [(q["id"], n, q.get("turns") or [q["question"]]) for q in STAGE["questions"] for n in range(1, q["tries"] + 1)]
     random.Random(1222).shuffle(jobs)
     rows: list[dict] = []
     gate = asyncio.Semaphore(AT_ONCE)
 
-    async def one(qid: str, n: int, text: str) -> None:
+    async def one(qid: str, n: int, turns: list[str]) -> None:
+        shown: list[tuple[str, str]] = []
+        for number, text in enumerate(turns, 1):
+            name = f"{qid}.{number}" if len(turns) > 1 else qid
+            row = await ask(name, n, with_history(shown, text))
+            failed = row["trace"].get("error") and not row["answer"]
+            shown.append((text, FAILED_TURN if failed else row["answer"]))
+
+    async def ask(qid: str, n: int, messages: list[dict[str, str]]) -> dict:
         async with gate:
             for attempt in range(3):
                 started = time.monotonic()
                 STEPS.set([])
                 try:
-                    reply = await chat.answer(
-                        [{"role": "user", "content": text}], request_id=f"{qid}-{n}-{attempt}"
-                    )
+                    reply = await chat.answer(messages, request_id=f"{qid}-{n}-{attempt}")
                     row = {
                         "answer": reply.answer,
                         "status": reply.status,
@@ -128,7 +160,10 @@ async def main() -> None:
                     break
                 await asyncio.sleep(4 * (attempt + 1))
             seconds = round(time.monotonic() - started, 1)
-            rows.append({"id": qid, "try": n, "sec": seconds, "steps": STEPS.get()} | row)
+            sent = len(messages)
+            row |= {"id": qid, "try": n, "sec": seconds, "steps": STEPS.get(), "messages": sent}
+            rows.append(row)
+            return row
 
     await asyncio.gather(*(one(*job) for job in jobs))
     await llm.close()
@@ -139,7 +174,7 @@ async def main() -> None:
     Path(os.environ["OUT"]).write_text(json.dumps(out))
     errors = Counter(str(r["trace"]["error"])[:24] for r in rows if r["trace"].get("error"))
     print(
-        f"{SIDE}: answers {len(rows)} of {len(jobs)}, spent ${spent:.4f}, errors {dict(errors)}, "
+        f"{SIDE}: answers {len(rows)} of {sum(len(j[2]) for j in jobs)}, spent ${spent:.4f}, errors {dict(errors)}, "
         f"median {sorted(r['sec'] for r in rows)[len(rows) // 2]} s"
     )
 
