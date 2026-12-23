@@ -43,6 +43,7 @@ import {
 import { applyDatabaseSchema } from '../database/migrations';
 import { programRecordKey } from '../../src/data-v2/program-records';
 import { RELEASE_ARTIFACT_FILES } from '../release-artifact-files';
+import { calendarTermLosses } from '../quality/calendar-terms';
 import { RELEASE_SNAPSHOT_FILE, writeReleaseSnapshot } from '../release-snapshot';
 
 type JsonRecord = Record<string, unknown>;
@@ -652,7 +653,6 @@ async function verifyStagingDataset(
     campus_contacts: string;
     clubs: string;
     programs: string;
-    calendar_dates: string;
     howto_pages: string;
   }>(
     `SELECT
@@ -664,19 +664,13 @@ async function verifyStagingDataset(
        (SELECT count(*) FROM rockygpt_v2.clubs c JOIN rockygpt_v2.dataset_versions v
         ON v.id = c.dataset_version_id WHERE v.status = 'active') AS clubs,
        (SELECT count(*) FROM rockygpt_v2.programs p JOIN rockygpt_v2.dataset_versions v
-        ON v.id = p.dataset_version_id WHERE v.status = 'active') AS programs,
-       (SELECT coalesce(sum(jsonb_array_length(term->'events')), 0) FROM rockygpt_v2.release_artifacts r
-          JOIN rockygpt_v2.dataset_versions v ON v.id = r.dataset_version_id,
-          jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]'::jsonb END) term
-        WHERE v.status = 'active' AND r.artifact_key = 'calendar'
-          AND jsonb_typeof(term->'events') = 'array') AS calendar_dates`
+        ON v.id = p.dataset_version_id WHERE v.status = 'active') AS programs`
   );
   const previous = active.rows[0];
   const floors: Record<string, number> = {
     campus_contacts: 0.7,
     clubs: 0.7,
     programs: 0.8,
-    calendar_dates: 0.7,
   };
   for (const [key, ratio] of Object.entries(floors)) {
     const oldCount = Number(previous?.[key as keyof typeof previous] || 0);
@@ -686,6 +680,20 @@ async function verifyStagingDataset(
         `(minimum allowed ratio ${ratio}).`
       );
     }
+  }
+  // The calendar is compared term by term, not by its total: a term leaves Ramapo's page once the
+  // next term has begun, and that drop is not a loss (see pipeline/quality/calendar-terms.ts).
+  const calendars = await client.query<{ live: boolean; payload: unknown }>(
+    `SELECT v.status = 'active' AS live, r.payload FROM rockygpt_v2.release_artifacts r
+       JOIN rockygpt_v2.dataset_versions v ON v.id = r.dataset_version_id
+      WHERE r.artifact_key = 'calendar' AND (v.status = 'active' OR v.id = $1::uuid)`,
+    [datasetId]
+  );
+  const liveCalendar = calendars.rows.find((row) => row.live);
+  const stagedCalendar = calendars.rows.find((row) => !row.live);
+  if (liveCalendar && stagedCalendar) {
+    const losses = calendarTermLosses(liveCalendar.payload, stagedCalendar.payload, new Date());
+    if (losses.length) throw new Error(`Staging verification failed: the academic calendar lost dates. ${losses.join(' ')}`);
   }
   // The how-to tasks come from the model's readings of the pages (ingestion/howto-entries.ts).
   // A dev build never calls the model, so after a change to what is read it has few by design.
