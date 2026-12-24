@@ -1,0 +1,42 @@
+# Temporary, on this work branch only, never merged: reads a few public pages of the college's catalog, one a second,
+# to see if a page reader may read them and what they hold. It uses no secret. The pages come back locked, because
+# their texts belong to the college and this repo is public.
+name: free look 2026-12-24
+
+on:
+  push:
+    branches: [claude/project-thread-p51vwi]
+    paths: ['cloud1224/look.txt']
+
+permissions:
+  contents: write
+
+env:
+  BRANCH: claude/project-thread-p51vwi
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the addresses of look.txt
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/look"
+          n=0
+          while read -r url; do
+            [ -n "$url" ] || continue
+            n=$((n + 1))
+            curl -sS -L --max-time 60 -A "campus-page-reader/4.0" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
+            sleep 1
+          done < cloud1224/look.txt
+      - name: Send them back, locked
+        run: |
+          umask 077
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p cloud1224/look
+          tar cJf "$RUNNER_TEMP/look.tar.xz" -C "$RUNNER_TEMP/look" .
+          bash cloud1224/box.sh seal "$RUNNER_TEMP/look.tar.xz" cloud1224/me.pub "cloud1224/look/$GITHUB_RUN_ID-came"
+          bash cloud1224/box.sh send cloud1224/look "free look: locked pages"
