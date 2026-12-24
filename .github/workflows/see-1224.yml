@@ -1,0 +1,38 @@
+# Temporary, on this work branch only, never merged: opens a few public pages of the college in a browser and takes a
+# picture of each. It clicks nothing, types nothing and uses no secret. The pictures come back locked, because the pages
+# belong to the college and this repo is public.
+name: see 2026-12-24
+
+on:
+  push:
+    branches: [claude/project-thread-p51vwi]
+    paths: ['cloud1224/see.txt']
+
+permissions:
+  contents: write
+
+env:
+  BRANCH: claude/project-thread-p51vwi
+
+jobs:
+  see:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open the pages of see.txt
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/see"
+          npm install --silent --no-save --prefix "$RUNNER_TEMP/tool" playwright-core@1.66.1
+          NODE_PATH="$RUNNER_TEMP/tool/node_modules" node cloud1224/see.mjs "$RUNNER_TEMP/see"
+          ls "$RUNNER_TEMP/see" | wc -l
+      - name: Send them back, locked
+        run: |
+          umask 077
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p cloud1224/look
+          tar cJf "$RUNNER_TEMP/see.tar.xz" -C "$RUNNER_TEMP/see" .
+          bash cloud1224/box.sh seal "$RUNNER_TEMP/see.tar.xz" cloud1224/me.pub "cloud1224/look/$GITHUB_RUN_ID-came"
+          bash cloud1224/box.sh send cloud1224/look "see: locked pictures"
