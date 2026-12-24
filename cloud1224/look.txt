@@ -1,9 +1,3 @@
-https://www.ramapo.edu/reslife/wp-content/uploads/sites/327/2026/09/Cheat-Sheet-for-Residents.pdf
-https://www.ramapo.edu/finaid/wp-content/uploads/sites/14/2026/10/Finaid-Student-Handbook_update.pdf
-https://www.ramapo.edu/finaid/wp-content/uploads/sites/14/2026/01/SAP-appeal-instructions_worksheet-Spring-2026.pdf
-https://www.ramapo.edu/registrar/wp-content/uploads/sites/7/2026/03/Withdrawing.pdf
-https://www.ramapo.edu/student-accounts/wp-content/uploads/sites/147/2025/07/TIV-Authorization-Step-by-Step-Instructions.pdf
-https://www.ramapo.edu/on-campus-employment/wp-content/uploads/sites/386/2025/04/NJ-SICK-LEAVE-FOR-STUDENT-ASSISTANTS.pdf
-https://www.ramapo.edu/ir/wp-content/uploads/sites/52/2026/01/2025-2026-Interesting-Facts.pdf
-https://www.ramapo.edu/dmc/wp-content/uploads/sites/361/2025/08/Student-Thesis-Handbook-2025-08-20.pdf
-https://www.ramapo.edu/president/kpi/
+https://www.valleyhealth.com/robots.txt
+https://ramapo.studioabroad.com/robots.txt
+https://ramapo.studioabroad.com/index.cfm?FuseAction=Programs.ViewDeadlines
