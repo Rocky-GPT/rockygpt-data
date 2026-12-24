@@ -1,0 +1,88 @@
+# Temporary, on this work branch only, never merged: tests of the next versions of the RockyGPT v4 Brain on this
+# machine, so that they don't need Dan's Mac (his standing OK of 2026-12-23: up to $2 a day on tests and runs).
+# Nothing here touches the live site or its data.
+#
+# v4's code, its campus facts and the test questions are private and this repo is public, so:
+# 1. this job makes a one-time key pair on the runner and commits only its public half;
+# 2. the work thread locks the code, the facts and the test kit to that key and pushes them;
+# 3. the job works in stages (cloud1224/stages.py). Each stage is a small locked box that says which test
+#    program runs, with its own spending limit. The log shows exit codes and seconds only;
+# 4. results are locked to the work thread's key (cloud1224/me.pub) and committed.
+# Everything in plain text lives in the runner's temp folder and is gone with the runner.
+name: v4 cloud test 2026-12-24
+
+on:
+  push:
+    branches: [claude/project-thread-p51vwi]
+    paths: ['cloud1224/go.txt']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: v4-cloud-test-1224
+  cancel-in-progress: false
+
+env:
+  BRANCH: claude/project-thread-p51vwi
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: Install what the Brain and the nightly job need
+        run: pip install --quiet fastapi==0.168.4 httpx==0.29.0 numpy==2.5.5 pydantic==2.14.4 "uvicorn[standard]==0.58.0" beautifulsoup4 pypdf==7.4.2 pyyaml
+
+      - name: Make a one-time key pair and publish its public half
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/run.pem" 2>/dev/null
+          mkdir -p "cloud1224/$GITHUB_RUN_ID"
+          openssl pkey -in "$RUNNER_TEMP/run.pem" -pubout -out "cloud1224/$GITHUB_RUN_ID/run.pub"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash cloud1224/box.sh send "cloud1224/$GITHUB_RUN_ID" "v4 cloud test: one-time public key"
+
+      - name: Wait for the first box and open it
+        run: |
+          umask 077
+          box="cloud1224/$GITHUB_RUN_ID/setup"
+          bash cloud1224/box.sh wait "$box"
+          bash cloud1224/box.sh open "$box" "$RUNNER_TEMP/run.pem" "$RUNNER_TEMP/setup.tar.xz"
+          mkdir "$RUNNER_TEMP/work"
+          tar xJf "$RUNNER_TEMP/setup.tar.xz" -C "$RUNNER_TEMP/work"
+          # Big files of an earlier run, locked with a password that only comes in the first box.
+          for name in $(cat "$RUNNER_TEMP/work/again.txt" 2>/dev/null); do
+            bash cloud1224/box.sh unlock "cloud1224/kept/$name" "$RUNNER_TEMP/work/long.pass" "$RUNNER_TEMP/kept.tar.xz"
+            tar xJf "$RUNNER_TEMP/kept.tar.xz" -C "$RUNNER_TEMP/work"
+          done
+
+      - name: Work in stages
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          for n in $(seq 1 20); do
+            box="cloud1224/$GITHUB_RUN_ID/stage-$n"
+            here="$RUNNER_TEMP/stage-$n"
+            mkdir "$here"
+            bash cloud1224/box.sh wait "$box" || { echo "no stage $n for an hour, done"; break; }
+            bash cloud1224/box.sh open "$box" "$RUNNER_TEMP/run.pem" "$here/box.tar.xz"
+            tar xJf "$here/box.tar.xz" -C "$here"
+            [ -f "$here/stop" ] && { echo "told to stop"; break; }
+            echo "stage $n"
+            python cloud1224/stages.py "$here" "$RUNNER_TEMP/work" || echo "stage $n ended with an error"
+            tar cJf "$here/out.tar.xz" -C "$here/out" .
+            bash cloud1224/box.sh seal "$here/out.tar.xz" cloud1224/me.pub "$box-came"
+            # Big files that a later run needs again.
+            if [ -f "$here/keep.txt" ]; then
+              mkdir -p cloud1224/kept
+              tar cJf "$here/kept.tar.xz" -C "$RUNNER_TEMP/work" $(cat "$here/keep.txt")
+              bash cloud1224/box.sh lock "$here/kept.tar.xz" "$RUNNER_TEMP/work/long.pass" "cloud1224/kept/$(cat "$here/keep-name.txt")"
+            fi
+            bash cloud1224/box.sh send cloud1224 "v4 cloud test: locked results, stage $n"
+          done
