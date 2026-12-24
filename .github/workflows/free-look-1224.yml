@@ -31,7 +31,7 @@ jobs:
             ask=()
             # "address {json}": the same question that the catalog's own page sends.
             [ -z "$question" ] || ask=(-H "content-type: application/json" --data "$question")
-            curl -sS -L --max-time 120 -A "campus-page-reader/4.0" "${ask[@]}" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
+            curl -sS -L --compressed --max-time 120 -A "campus-page-reader/4.0" "${ask[@]}" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
             sleep 1
           done < cloud1224/look.txt
       - name: Send them back, locked

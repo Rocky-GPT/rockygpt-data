@@ -1,2 +1,15 @@
-https://app.coursedog.com/api/v1/cm/ramapo_banner_ethos/programs/search/%24filters {"skip":0,"limit":500,"formatDependencies":true,"columns":["name","code","longName","programGroupId","college","career","degreeDesignation","degreeDesignations","departments","status","catalogFullDescription","catalogDescription","totalCredits","requisites","customFields"]}
-https://app.coursedog.com/api/v1/cm/ramapo_banner_ethos/courses/search/%24filters {"skip":0,"limit":10000,"columns":["code","name","longName","courseGroupId","status","attributes","description","credits","college","departments","requisites"]}
+https://catalog.ramapo.edu/programs/SN-BS-CMPS
+https://catalog.ramapo.edu/programs/SB-MN-ACCT
+https://catalog.ramapo.edu/programs/qh2hXomAwWXEgMPZHqBs
+https://catalog.ramapo.edu/programs/SN-BSN-NURG
+https://catalog.ramapo.edu/programs/SO-MSW-SWRM
+https://catalog.ramapo.edu/programs/AH-UCR-APET
+https://catalog.ramapo.edu/programs/AH-BA-CNTP
+https://catalog.ramapo.edu/courses/BIOL113
+https://catalog.ramapo.edu/courses/CHEM117
+https://catalog.ramapo.edu/courses/AMER235
+https://catalog.ramapo.edu/courses/ACCT322
+https://catalog.ramapo.edu/courses/CMPS337
+https://catalog.ramapo.edu/courses/ANTH210
+https://catalog.ramapo.edu/courses/COMM400
+https://catalog.ramapo.edu/departments
