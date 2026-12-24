@@ -1,8 +1,2 @@
-https://app.coursedog.com/robots.txt
-https://catalog.ramapo.edu/robots.txt
-https://catalog.ramapo.edu/sitemap.xml
-https://catalog.ramapo.edu/courses/CMPS147
-https://catalog.ramapo.edu/courses/MATH121
-https://catalog.ramapo.edu/courses/BIOL110
-https://catalog.ramapo.edu/courses
-https://catalog.ramapo.edu/programs
+https://app.coursedog.com/api/v1/cm/ramapo_banner_ethos/programs/search/%24filters {"skip":0,"limit":500,"formatDependencies":true,"columns":["name","code","longName","programGroupId","college","career","degreeDesignation","degreeDesignations","departments","status","catalogFullDescription","catalogDescription","totalCredits","requisites","customFields"]}
+https://app.coursedog.com/api/v1/cm/ramapo_banner_ethos/courses/search/%24filters {"skip":0,"limit":10000,"columns":["code","name","longName","courseGroupId","status","attributes","description","credits","college","departments","requisites"]}

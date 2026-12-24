@@ -25,10 +25,13 @@ jobs:
           umask 077
           mkdir "$RUNNER_TEMP/look"
           n=0
-          while read -r url; do
+          while read -r url question; do
             [ -n "$url" ] || continue
             n=$((n + 1))
-            curl -sS -L --max-time 60 -A "campus-page-reader/4.0" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
+            ask=()
+            # "address {json}": the same question that the catalog's own page sends.
+            [ -z "$question" ] || ask=(-H "content-type: application/json" --data "$question")
+            curl -sS -L --max-time 120 -A "campus-page-reader/4.0" "${ask[@]}" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
             sleep 1
           done < cloud1224/look.txt
       - name: Send them back, locked
