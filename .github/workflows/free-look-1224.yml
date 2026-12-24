@@ -1,4 +1,4 @@
-# Temporary, on this work branch only, never merged: reads a few public pages of the college's catalog, one a second,
+# Temporary, on this work branch only, never merged: reads a few public pages of the college's catalog, one in 4 seconds,
 # to see if a page reader may read them and what they hold. It uses no secret. The pages come back locked, because
 # their texts belong to the college and this repo is public.
 name: free look 2026-12-24
@@ -32,7 +32,9 @@ jobs:
             # "address {json}": the same question that the catalog's own page sends.
             [ -z "$question" ] || ask=(-H "content-type: application/json" --data "$question")
             curl -sS -L --compressed --max-time 120 -A "campus-page-reader/4.0" "${ask[@]}" -D "$RUNNER_TEMP/look/$n.head" -o "$RUNNER_TEMP/look/$n.body" -w "$n %{http_code} %{size_download} %{url_effective}\n" "$url" | tee -a "$RUNNER_TEMP/look/list.txt" || true
-            sleep 1
+            # "Are you human?" is a question that a robot has to leave alone. Then it stops.
+            if tr -d '\r' < "$RUNNER_TEMP/look/$n.head" | grep -qi '^x-amzn-waf-action'; then echo "asked if human, stopping"; break; fi
+            sleep 4
           done < cloud1224/look.txt
       - name: Send them back, locked
         run: |
