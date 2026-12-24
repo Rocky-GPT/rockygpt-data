@@ -19,10 +19,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: v4-cloud-test-1224
-  cancel-in-progress: false
-
 env:
   BRANCH: claude/project-thread-p51vwi
 
